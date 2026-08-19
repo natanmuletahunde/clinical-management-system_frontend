@@ -379,9 +379,14 @@ Accept either one object or `{ "tickets": [ ... ] }`.
   "priority": "Standard",
   "careCourseId": "21",
   "followUpVisitId": "31",
-  "scheduledAt": "2026-08-20T08:00:00.000Z"
+  "scheduledAt": "2026-08-20T08:00:00.000Z",
+  "doctorId": "4"
 }
 ```
+
+`doctorId` is optional. Send it when routing to `{department} OPD` after triage (or appointment check-in) so the consultation is created for that doctor.
+
+If `doctorId` is omitted on an OPD ticket, backend **must still assign** a doctor in that department (on-duty, then least waiting today). Never create an OPD consultation with null `doctorId`. See [OPD_BACKEND_INTEGRATION.md](./OPD_BACKEND_INTEGRATION.md) section 11.
 
 Backend generates `id`, `token`, `patientName` (from patient), `status: "Waiting"`, `createdAt`.
 
@@ -504,7 +509,7 @@ The Queue page does not register patients. Other modules insert rows. Backend sh
 |---|---|---|---|---|
 | Walk-in / reception check-in | `Triage` | `Triage` | `Waiting` | — |
 | Appointment check-in | `Triage` or booked dept | booked service | `Waiting` | — |
-| Triage completed (first visit) | patient clinical dept, default `Cardiology` | `{department} OPD` | `Waiting` | `priority` from triage |
+| Triage completed (first visit) | patient clinical dept, default `Cardiology` | `{department} OPD` | `Waiting` | `priority` from triage; `doctorId` if nurse picked one, else backend assigns |
 | Follow-up course started | `Triage` (one ticket per future visit) | `Triage` | `Waiting` | `careCourseId`, `followUpVisitId`, `scheduledAt` |
 | Follow-up triage completed | patient clinical dept | `{department} OPD` | `Waiting` | — |
 | Lab order ready for collection | `Laboratory` | `Sample Collection` | `Sample Collection` or `Waiting` | — |

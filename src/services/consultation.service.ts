@@ -151,6 +151,8 @@ function asPatientHistory(raw: unknown, patientId: string): PatientHistory {
   };
 }
 
+export const OPD_BUSY_MESSAGE = "Finish the current consultation before starting another";
+
 export function opdApiErrorMessage(error: unknown, fallback: string) {
   if (error instanceof ApiError && error.message) return error.message;
   if (error instanceof Error && error.message) return error.message;

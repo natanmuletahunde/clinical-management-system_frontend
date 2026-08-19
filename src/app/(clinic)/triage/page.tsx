@@ -10,12 +10,14 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { PageHeader } from "@/components/shared/page-header";
 import { patients } from "@/data/mock-db";
 import { triageService } from "@/services/clinical.service";
+import { appointmentService, type Doctor } from "@/services/appointment.service";
 import { queueService } from "@/services/queue.service";
 import { careCourseService } from "@/services/care-course.service";
 import { useSearchParams } from "next/navigation";
 
 const schema = z.object({
   patientId: z.string().min(1),
+  doctorId: z.string().optional(),
   reasonForVisit: z.string().min(3, "Required"),
   systolic: z.string().optional(),
   diastolic: z.string().optional(),
@@ -46,6 +48,7 @@ export default function TriagePage() {
     resolver: zodResolver(schema),
     defaultValues: {
       patientId: initialPatientId,
+      doctorId: "",
       reasonForVisit: "",
       pregnancyStatus: "N/A" as const,
       priority: "Standard" as const,
@@ -56,7 +59,12 @@ export default function TriagePage() {
   });
 
   const [done, setDone] = useState(false);
+  const [doctors, setDoctors] = useState<Doctor[]>([]);
   const watch = form.watch();
+
+  useEffect(() => {
+    appointmentService.getDoctors().then(setDoctors).catch(() => setDoctors([]));
+  }, []);
 
   useEffect(() => {
     if (patientIdParam && patientIdParam !== form.getValues("patientId")) {
@@ -123,6 +131,7 @@ export default function TriagePage() {
           }
 
           // Route initial triage completion into OPD queue.
+          // doctorId is optional: if omitted, backend assigns a doctor in this department.
           const dept = patient.department ?? "Cardiology";
           await queueService.addTickets([
             {
@@ -130,6 +139,7 @@ export default function TriagePage() {
               department: dept,
               service: `${dept} OPD`,
               priority: values.priority === "Emergency" ? "Emergency" : values.priority === "Urgent" ? "Urgent" : "Standard",
+              ...(values.doctorId ? { doctorId: String(values.doctorId) } : {}),
             },
           ]);
 
@@ -143,6 +153,16 @@ export default function TriagePage() {
           </Field>
           <Field label="Triage Priority" required className="col-span-12 md:col-span-6">
             <Select {...form.register("priority")}><option>Emergency</option><option>Urgent</option><option>Standard</option><option>Non-urgent</option></Select>
+          </Field>
+          <Field label="Assign OPD doctor" className="col-span-12 md:col-span-6">
+            <Select {...form.register("doctorId")}>
+              <option value="">Auto-assign (backend)</option>
+              {doctors.map((d) => (
+                <option key={d.id} value={String(d.id)}>
+                  {d.fullName || d.name}{d.department ? ` • ${d.department}` : ""}
+                </option>
+              ))}
+            </Select>
           </Field>
           <Field label="Reason for Visit" required className="col-span-12" error={form.formState.errors.reasonForVisit?.message}>
             <Textarea {...form.register("reasonForVisit")} />

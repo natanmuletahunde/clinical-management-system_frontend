@@ -13,6 +13,7 @@ import { cn, initials } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
 import {
   consultationService,
+  OPD_BUSY_MESSAGE,
   opdApiErrorMessage,
   type ConsultationPatch,
   type PatientHistory,
@@ -172,6 +173,13 @@ export default function OPDPage() {
     await flushSave();
     setQuery("");
     setIcdMatches([]);
+
+    const inConsult = list.find((item) => item.status === "In Consult");
+    if (row.status === "Waiting" && canManage && inConsult && inConsult.id !== row.id) {
+      toast.error(OPD_BUSY_MESSAGE);
+      return;
+    }
+
     setActive(row);
     try {
       const next =

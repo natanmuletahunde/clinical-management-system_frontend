@@ -28,6 +28,8 @@ export type CreateQueueTicketInput = {
   careCourseId?: string;
   followUpVisitId?: string;
   scheduledAt?: string;
+  /** When set, OPD consultation is created for this doctor. If omitted, backend assigns one in the department. */
+  doctorId?: string;
 };
 
 const emptySummary: QueueSummary = {
@@ -79,6 +81,7 @@ function toCreatePayload(input: CreateQueueTicketInput | QueueTicket) {
     careCourseId: input.careCourseId,
     followUpVisitId: input.followUpVisitId,
     scheduledAt: input.scheduledAt,
+    doctorId: "doctorId" in input && input.doctorId != null ? String(input.doctorId) : undefined,
   });
 }
 

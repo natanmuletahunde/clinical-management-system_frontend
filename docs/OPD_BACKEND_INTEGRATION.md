@@ -23,7 +23,7 @@ Frontend env: `NEXT_PUBLIC_API_URL=http://localhost:3000/api/v1`
 | Queue | `GET /api/v1/opd/consultations` |
 | Workspace | `GET /api/v1/opd/consultations/:id` |
 | Auto-save | `PATCH /api/v1/opd/consultations/:id` |
-| Start consult | `POST /api/v1/opd/consultations/:id/start` |
+| Start consult | `POST /api/v1/opd/consultations/:id/start` — 409 if this doctor already has another `In Consult` |
 | End consult | `POST /api/v1/opd/consultations/:id/complete` |
 | ICD-10 | `GET /api/v1/icd10?q=` |
 | Medicines | `GET /api/v1/pharmacy/medicines?q=` |
@@ -156,8 +156,28 @@ Query params for list:
 GET /opd/consultations?status=Waiting,In Consult&date=2026-08-19
 ```
 
-- Default: today’s visits for the **logged-in doctor**, statuses `Waiting` and `In Consult`.
+Frontend does **not** send `doctorId`. Backend scopes the list from the JWT user.
+
+- Default: today’s visits where `doctorId` = **logged-in doctor**, statuses `Waiting` and `In Consult`.
 - Do **not** return `Completed` in the default queue.
+- Do **not** return other doctors’ patients. Dr A never sees Dr B’s queue.
+- Many patients may be `Waiting` for the same doctor. At most **one** row may be `In Consult` for that doctor.
+- Optional: System Admin / Clinic Manager may see all doctors (not required for the doctor role).
+
+---
+
+## 1.1 Per-doctor queue and one In Consult (required)
+
+| Rule | Backend |
+|---|---|
+| One queue per doctor | `GET /opd/consultations` filters `doctor_id = current user id` |
+| Waiting list | several rows with `status: "Waiting"` are allowed |
+| One room at a time | at most one row with `status: "In Consult"` per doctor per day |
+| Start while busy | `POST .../start` on a **different** Waiting patient → **409** `Finish the current consultation before starting another` |
+| Same row already In Consult | 200, unchanged (idempotent) |
+| End then start | after `POST .../complete`, the next Waiting patient may be started |
+
+Walk-ins and booked appointments both create `Waiting` rows even if that doctor is already In Consult. They sit in the waiting list until the current consult is ended.
 
 ---
 
@@ -389,7 +409,35 @@ Called when the doctor opens a `Waiting` patient.
 
 Sets `status` = `"In Consult"`, `startedAt` = now. Returns full consultation.
 
-If already `In Consult`, return 200 with the same record (idempotent).
+**One In Consult per doctor:** before updating, if this doctor already has a **different** consultation today with `status: "In Consult"`, do **not** start the new one.
+
+If this same row is already `In Consult`, return 200 with the same record (idempotent).
+
+### Success 200
+
+`data` is the full consultation (`status: "In Consult"`).
+
+### Failure
+
+| Case | HTTP | message |
+|---|---|---|
+| Not found | 404 | `Consultation not found` |
+| Already completed | 409 | `Consultation is already completed` |
+| Another patient already In Consult for this doctor | 409 | `Finish the current consultation before starting another` |
+| Forbidden | 403 | `You do not have permission to update this consultation` |
+
+```json
+{
+  "success": false,
+  "statusCode": 409,
+  "message": "Finish the current consultation before starting another",
+  "errors": "Conflict",
+  "timestamp": "2026-08-19T07:20:00.000Z",
+  "path": "/api/v1/opd/consultations/2/start"
+}
+```
+
+Frontend toasts `message` and keeps the current In Consult patient open.
 
 ---
 
@@ -642,12 +690,27 @@ Create a consultation when any of these happen:
 2. A booked appointment is checked in for an OPD doctor.
 3. A follow-up care-course visit is routed to OPD after triage.
 
+Every consultation **must** have a `doctorId`. That is how each doctor gets their own list.
+
+### How to set `doctorId`
+
+| Source | `doctorId` |
+|---|---|
+| Booked appointment check-in | The appointment’s `doctorId` (reception already sends it on `POST /appointments`) |
+| Walk-in / triage complete | Optional `doctorId` on `POST /queue` if the nurse sent one. If omitted (current Triage page), **backend assigns** a doctor in that department: on-duty for today, then least number of today’s `Waiting` + `In Consult` rows (round-robin). Never leave `doctorId` null. |
+| Follow-up after triage | Same assignment as walk-in, or the original course doctor if stored |
+
+Do **not** put walk-ins on a shared clinic-wide OPD list. After assignment, the row appears only on that doctor’s `GET /opd/consultations`.
+
+New rows always start as `Waiting`, even if that doctor already has someone `In Consult`. They wait in that doctor’s list until the current consult is ended.
+
 Initial row:
 
 | Field | Value |
 |---|---|
 | `status` | `"Waiting"` |
-| `doctorId` | assigned OPD doctor |
+| `doctorId` | assigned OPD doctor (never null) |
+| `doctorName` | snapshot of that user’s display name |
 | `vitals` | copy from the triage record just completed |
 | `alert` | set if vitals are abnormal (e.g. high BP) or nurse flagged |
 | `allergies` | copy from patient |
@@ -761,10 +824,12 @@ Do **not** send snake_case (`chief_complaint`, `patient_name`) as the primary JS
 
 Use the login seed doctor (`doctor` / `Admin@123`, department `OPD`) as `doctorId`.
 
-Seed creates at least three of today’s consultations (Waiting / In Consult / high-BP alert):
+Seed creates at least three of today’s consultations (Waiting / In Consult / high-BP alert), **all with the same `doctorId`**:
 
 1. Robert Chen — In Consult, high BP (145/90)
 2. Sarah Jenkins — Waiting
 3. Miguel Santos — Waiting, High BP Alert (168/102)
+
+QA: while Robert Chen is In Consult, starting Sarah Jenkins must return **409** `Finish the current consultation before starting another`. After End consult, Sarah Jenkins can start.
 
 After `npx prisma migrate deploy`, `npx prisma generate`, and `npx prisma db seed`, the OPD page is not empty after doctor login.

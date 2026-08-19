@@ -210,6 +210,7 @@ export interface QueueTicket {
   careCourseId?: string;
   followUpVisitId?: string;
   scheduledAt?: string;
+  doctorId?: string;
 }
 
 export type TriagePriority = "Emergency" | "Urgent" | "Standard" | "Non-urgent";
