@@ -23,6 +23,19 @@ export type BookAppointmentInput = {
   notes?: string;
 };
 
+function appointmentBody(input: BookAppointmentInput) {
+  const body: Record<string, unknown> = {
+    patientId: Number(input.patientId),
+    date: input.date,
+    time: input.time,
+  };
+  if (input.doctorId && input.doctorId >= 1) body.doctorId = Number(input.doctorId);
+  if (input.department) body.department = input.department;
+  if (input.type) body.type = input.type;
+  if (input.notes !== undefined) body.notes = input.notes;
+  return body;
+}
+
 export const appointmentService = {
   async list(params: { tab?: string; query?: string; department?: string; status?: string; page?: number; pageSize?: number } = {}) {
     const queryParams = new URLSearchParams();
@@ -36,19 +49,18 @@ export const appointmentService = {
     return fetchApi<any>(`/appointments?${queryParams.toString()}`);
   },
   async create(input: BookAppointmentInput) {
-    const body: Record<string, unknown> = {
-      patientId: Number(input.patientId),
-      date: input.date,
-      time: input.time,
-    };
-    if (input.doctorId && input.doctorId >= 1) body.doctorId = Number(input.doctorId);
-    if (input.department) body.department = input.department;
-    if (input.type) body.type = input.type;
-    if (input.notes) body.notes = input.notes;
-
     return fetchApi<Appointment>("/appointments", {
       method: "POST",
-      body: JSON.stringify(body),
+      body: JSON.stringify(appointmentBody(input)),
+    });
+  },
+  async get(id: number) {
+    return fetchApi<Appointment>(`/appointments/${id}`);
+  },
+  async update(id: number, input: BookAppointmentInput) {
+    return fetchApi<Appointment>(`/appointments/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(appointmentBody(input)),
     });
   },
   async updateStatus(id: number, status: string) {
